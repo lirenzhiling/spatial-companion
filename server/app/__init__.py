@@ -1,0 +1,2 @@
+"""Spatial Companion server package."""
+
