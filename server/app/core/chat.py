@@ -39,9 +39,11 @@ def stream_reply(settings: Settings, user_message: str) -> Iterator[bytes]:
                         {
                             "role": "system",
                             "content": (
-                                "Reply naturally in Chinese. You may give a "
-                                "detailed answer when useful. Use plain text "
-                                "and natural punctuation."
+                                "Reply naturally in Chinese. Strictly use no more "
+                                "than 70 visible Chinese characters, including "
+                                "Chinese punctuation, to stay below the 80-character "
+                                "display limit. Finish naturally; do not mention "
+                                "this limit. Use plain text."
                             ),
                         },
                         {"role": "user", "content": user_message},

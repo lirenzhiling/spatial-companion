@@ -50,6 +50,10 @@ class ChatTests(unittest.TestCase):
         self.assertTrue(request["stream"])
         self.assertEqual(request["messages"][-1], {"role": "user", "content": "hello"})
         self.assertEqual(len(request["messages"]), 2)
+        self.assertIn(
+            "no more than 70 visible Chinese characters",
+            request["messages"][0]["content"],
+        )
 
     @patch("app.main.stream_reply")
     def test_reply_endpoint_returns_sse(self, stream: Mock) -> None:
