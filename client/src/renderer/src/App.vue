@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import characterImage from './assets/character/gemini.png'
 import CharacterStage from './components/CharacterStage.vue'
 import DialogueBox from './components/DialogueBox.vue'
@@ -9,26 +9,57 @@ import { TranscriptionSession } from './services/transcription'
 const speaker = ref('你')
 const dialogue = ref('正在连接语音识别服务……')
 const isListening = ref(false)
+const TURN_SETTLE_DELAY_MS = 1_000
 let replyVersion = 0
 let activeReplyController: AbortController | null = null
+let pendingReplyTimer: number | null = null
+let transcriptVersion = 0
+let finalizedTranscript = ''
 
 const transcription = new TranscriptionSession({
   onStatus(message) {
     dialogue.value = message
   },
   onTranscript(text, isFinal) {
+    const version = ++transcriptVersion
+    cancelPendingReply()
     if (text) cancelActiveReply()
+
+    if (isFinal) {
+      finalizedTranscript = appendTranscript(finalizedTranscript, text)
+    }
+
+    const displayedTranscript = isFinal
+      ? finalizedTranscript
+      : appendTranscript(finalizedTranscript, text)
     speaker.value = '你'
-    dialogue.value = text || '请继续说……'
+    dialogue.value = displayedTranscript || '请继续说……'
     isListening.value = !isFinal
-    if (isFinal && text) {
-      void replyToUser(text)
+
+    if (isFinal && finalizedTranscript) {
+      const completedTranscript = finalizedTranscript
+      pendingReplyTimer = window.setTimeout(() => {
+        pendingReplyTimer = null
+        void handOffToAi(completedTranscript, version)
+      }, TURN_SETTLE_DELAY_MS)
     }
   },
   onListeningChange(listening) {
     isListening.value = listening
   }
 })
+
+async function handOffToAi(text: string, version: number): Promise<void> {
+  speaker.value = '你'
+  dialogue.value = text
+
+  await nextTick()
+  await nextAnimationFrame()
+  if (transcriptVersion !== version) return
+
+  finalizedTranscript = ''
+  await replyToUser(text)
+}
 
 async function replyToUser(text: string): Promise<void> {
   cancelActiveReply()
@@ -79,6 +110,19 @@ function cancelActiveReply(): void {
   activeReplyController = null
 }
 
+function cancelPendingReply(): void {
+  if (pendingReplyTimer === null) return
+
+  window.clearTimeout(pendingReplyTimer)
+  pendingReplyTimer = null
+}
+
+function appendTranscript(current: string, next: string): string {
+  if (!current) return next
+  if (!next) return current
+  return `${current}${next}`
+}
+
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError'
 }
@@ -88,11 +132,16 @@ function waitForReading(text: string): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, duration))
 }
 
+function nextAnimationFrame(): Promise<void> {
+  return new Promise((resolve) => window.requestAnimationFrame(() => resolve()))
+}
+
 onMounted(() => {
   void transcription.start()
 })
 
 onBeforeUnmount(() => {
+  cancelPendingReply()
   cancelActiveReply()
   void transcription.stop()
 })
